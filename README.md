@@ -24,8 +24,8 @@ JPA, Spring Security, and deploying to AWS.
 | 8 | Essential Backend Skills | ✅ Done |
 | 9 | Mastering JPA Relationships | ✅ Done |
 | 10 | Spring Security Essentials | ✅ Done |
-| 11 | Authentication: From Passwords to JWT | 🟡 In progress |
-| 12 | Database Authentication & CSRF Protection | ⬜ |
+| 11 | Authentication: From Passwords to JWT | ✅ Done |
+| 12 | Database Authentication & CSRF Protection | 🟡 In progress |
 | 13 | Logging in Spring Boot | ⬜ |
 | 14 | Aspect-Oriented Programming (AOP) | ⬜ |
 | 15 | Advanced Queries in Spring Data JPA | ⬜ |
@@ -210,6 +210,62 @@ Worth remembering: copying Section 8 into Section 9 with `robocopy` broke Intell
 connection — the data source wouldn't link any more. Deleting the folder and copying it manually
 fixed it, so the later per-section copies are plain copies, not `robocopy`.
 
+### Section 10 — Spring Security Essentials (`section10/jobportal`, `section10/job-portal-ui`)
+The API stops being open. Spring Security goes on the classpath, every endpoint is locked down by
+default, and the two endpoints the front end needs are opened back up by name — which means the
+UI has to be re-pointed at the new public paths.
+
+| Topic | Where |
+|-------|-------|
+| `spring-boot-starter-security`, plus `spring-security-test` at test scope | `pom.xml` |
+| `@EnableWebSecurity` and a `SecurityFilterChain` bean replacing Boot's auto-configured defaults | `security/JobPortalSecurityConfig` |
+| `csrf().disable()` — fine for a stateless API being driven from Postman, revisited in Section 12 | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| CORS moved out of `WebConfig` and into the filter chain as a `CorsConfigurationSource` bean, still allowing only `http://localhost:5173` | `JobPortalSecurityConfig#corsConfigurationSource` |
+| `authorizeHttpRequests` built by iterating two injected lists rather than chaining matchers by hand | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| The path lists as `@Bean(name = "publicPaths")` / `@Bean(name = "securedPaths")`, injected by `@Qualifier` — so the rules are data, not code | `security/PathsConfig` |
+| `anyRequest().denyAll()` as the backstop: anything not named in either list is refused, not merely authenticated | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| `formLogin(withDefaults())` and `httpBasic(withDefaults())` | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| Two earlier attempts kept commented for contrast: naming each path inline, and matching every public endpoint at once with `RegexRequestMatcher.regexMatcher(".*public$")` | `JobPortalSecurityConfig` |
+| A single in-memory user declared in properties — username, password and `USER, ADMIN` roles | `spring.security.user.*` in `application.properties` |
+| The front end re-pointed from `/companies` and `/contacts` to `/companies/public` and `/contacts/public`, in both the endpoint map and the list of unauthenticated routes | `section10/job-portal-ui/src/config/api.js`, `src/config/httpClient.js` |
+
+Worth remembering: `/api/companies/public` is listed under `securedPaths`, not `publicPaths` — the
+`publicPaths` entry for it is deliberately commented out. A `public` suffix is only a naming
+convention here; what actually decides access is which list the path lands in. `section10/job-portal-ui`
+is the UI copy that carries forward from here, because the Section 5 copy still calls the unsecured paths.
+
+### Section 11 — Authentication: From Passwords to JWT (`section11/jobportal`)
+Basic auth on every request gives way to a login endpoint that hands back a signed JWT, and a
+filter that trusts that token on the way back in. The properties-file user is replaced by a real
+`UserDetailsService` with BCrypt-hashed passwords.
+
+| Topic | Where |
+|-------|-------|
+| jjwt 0.13.0 in three parts — `jjwt-api` at compile scope, `jjwt-impl` and `jjwt-jackson` at runtime | `pom.xml` |
+| `spring.security.user.*` deleted from properties in favour of an `InMemoryUserDetailsManager` with two users, `Dan` (`USER`) and `admin` (`ADMIN`) | `JobPortalSecurityConfig#userDetailsService` |
+| `BCryptPasswordEncoder` as the `PasswordEncoder` bean, with the stored passwords as BCrypt hashes rather than plaintext | `JobPortalSecurityConfig#passwordEncoder` |
+| An `AuthenticationManager` assembled by hand: `ProviderManager` wrapping a `DaoAuthenticationProvider` over that `UserDetailsService` | `JobPortalSecurityConfig#authenticationManager` |
+| `POST /api/auth/login/public`, authenticating a `UsernamePasswordAuthenticationToken` through the `AuthenticationManager` and returning the token on success | `auth/AuthController#apiLogin` |
+| Request and response as `record` DTOs, with a `UserDto` for the caller's own details | `dto/LoginRequestDto`, `dto/LoginResponseDto`, `dto/UserDto` |
+| `BadCredentialsException` and `AuthenticationException` mapped to 401 and anything else to 500, each through one private helper | `AuthController#buildErrorResponse` |
+| Token creation: `Jwts.builder()` with an issuer, subject, `username` and comma-joined `roles` claims, a 24-hour expiry, and an HMAC-SHA key from `Keys.hmacShaKeyFor` | `security/util/JwtUtil#generateToken` |
+| The signing secret read from `Environment` by key, with a hard-coded fallback — a demo shortcut, flagged in a comment as an env-var job in production | `constants/ApplicationConstants`, `JwtUtil` |
+| Constants in a final-by-convention utility class whose private constructor throws, so it can't be instantiated | `constants/ApplicationConstants` |
+| Token validation in a `OncePerRequestFilter`: strip `Bearer `, verify the signature, read the claims back out, and build an `Authentication` with `AuthorityUtils.commaSeparatedStringToAuthorityList` | `security/filter/JwtTokenValidatorFilter` |
+| The authenticated user placed on `SecurityContextHolder` so the rest of the chain sees it | `JwtTokenValidatorFilter#doFilterInternal` |
+| `ExpiredJwtException` answered with a plain 401 and `token expired`; any other parse failure rethrown as `BadCredentialsException` | `JwtTokenValidatorFilter#doFilterInternal` |
+| `shouldNotFilter` skipping the whole filter for public paths, matched with `AntPathMatcher` against the same `publicPaths` bean the filter chain uses | `JwtTokenValidatorFilter#shouldNotFilter` |
+| The filter registered with `addFilterBefore(..., BasicAuthenticationFilter.class)`, so a valid token is seen before basic auth would ask for credentials | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| `formLogin` disabled (the Section 10 `withDefaults()` call kept commented above it); `httpBasic` left on, because the login endpoint itself still needs it | `JobPortalSecurityConfig#customSecurityFilterChain` |
+| `/api/auth/login/public` added to `publicPaths` — the login endpoint has to be reachable without a token | `security/PathsConfig` |
+
+Worth remembering: `AuthController` maps `/auth/login/public`, but the public-path entry is
+`/api/auth/login/public`, because `WebConfig` still prefixes every controller with `/api`. Tested in
+Postman end to end: log in, copy the `jwtToken` out of the response, send it back as
+`Authorization: Bearer <token>`, and reach `GET /api/companies` with no username or password in the
+request. `ApplicationConstants` also keeps a commented `"Authorization1"` header name — flipping to
+it is a quick way to watch the filter stop seeing the token.
+
 ## Stack
 
 - Java 25
@@ -224,6 +280,7 @@ fixed it, so the later per-section copies are plain copies, not `robocopy`.
 - Sections 5+: Lombok; React + Vite front end (`section5/job-portal-ui`)
 - Sections 8+: Jakarta Bean Validation, Spring Data JPA auditing, springdoc-openapi
 - Sections 10+: Spring Security
+- Sections 11+: JSON Web Tokens with jjwt 0.13.0 (`jjwt-api`, plus `jjwt-impl` and `jjwt-jackson` at runtime)
 
 ## Running an example
 
@@ -242,10 +299,19 @@ Boot brings the Compose stack up and down itself
 to run by hand — but there's no H2 console any more either, so use IntelliJ's database tool or
 another SQL client against `localhost:3306` (`root`/`root`, database `jobportal`). Two one-time
 chores on a fresh machine: apply `sql/jobportal-schema.sql` and `sql/jobportal-data.sql` by hand,
-since they're no longer run at startup, and create the volume up front for Sections 7–9
+since they're no longer run at startup, and create the volume up front for Sections 7 on
 (`docker volume create jobportal-data`), because their `compose.yml` declares it `external: true`.
 Section 9's pair of scripts is the complete set — `companies`, `contacts` and `jobs`, with 30
 companies and 1,000 jobs — so that's the one to run against a fresh database.
+
+From Section 10 on the API is secured, and `anyRequest().denyAll()` means an endpoint that isn't
+listed in `PathsConfig` is refused outright rather than prompting for credentials. In Section 10 the
+one user comes from `spring.security.user.*` in `application.properties`; from Section 11 the users
+are the two declared in `JobPortalSecurityConfig#userDetailsService`, with BCrypt-hashed passwords,
+and form login is off. To call a secured endpoint in Section 11, `POST /api/auth/login/public` with
+a JSON `username`/`password` body, then send the `jwtToken` from the response back as
+`Authorization: Bearer <token>`. The signing secret falls back to a hard-coded demo value when the
+`JWT_SECRET` property isn't set, so no setup is needed to run it locally.
 
 Package names stay `com.eazybytes.*` to match the course, so my code lines up with the
 lectures.
