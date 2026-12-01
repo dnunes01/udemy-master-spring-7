@@ -6,7 +6,10 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
-@Getter @Setter
+import java.util.List;
+
+@Getter
+@Setter
 @Entity
 @Table(name = "roles")
 public class Role extends BaseEntity {
@@ -20,5 +23,7 @@ public class Role extends BaseEntity {
     @Column(name = "name", nullable = false, length = 50)
     private String name;
 
+//    @OneToMany(mappedBy = "role")
+//    private List<JobPortalUser> users;
 
 }
