@@ -73,10 +73,24 @@ public class JobPortalSecurityConfig {
         source.registerCorsConfiguration("/**", config);
         return source;
     }
+    @Bean
+    public UserDetailsService userDetailsService() {
+        var user1 = User.builder()
+                .username("Dan")
+                .password("$2a$10$Bu7IbfgBOi0zLkxoKQmfyOE.Pi8mjiNDMKFnmZh4dZev95InoS6/C")
+                .roles("USER").build();
+        var user2 = User.builder()
+                .username("admin")
+                .password("$2a$10$pAJUihPyjCvv0H9EPUh5ieKHRT9gnxQt5uyyRZB9aTrKELKCb8YUe")
+                .roles("ADMIN").build();
+        return new InMemoryUserDetailsManager(user1, user2);
+    }
 
     @Bean
     public AuthenticationManager authenticationManager() {
-        return new ProviderManager();
+        var authenticationProvider = new DaoAuthenticationProvider(userDetailsService());
+        authenticationProvider.setPasswordEncoder(passwordEncoder());
+        return new ProviderManager(authenticationProvider);
     }
 
     @Bean
