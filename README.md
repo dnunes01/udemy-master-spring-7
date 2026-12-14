@@ -12,6 +12,8 @@ JPA, Spring Security, and deploying to AWS.
 
 ## Progress
 
+**134 of 236 lectures complete (57%)** as of December 13, 2026.
+
 | # | Section | Status |
 |---|---------|--------|
 | 1 | Spring Core & Maven: The Fast-Track Foundation | ✅ Done |
