@@ -64,7 +64,7 @@ public class AuthController {
         }
     }
 
-    @PostMapping("/register/public")
+    @PostMapping(value = "/register/public", version = "1.0")
     public ResponseEntity<?> registerUser(@RequestBody RegisterRequestDto registerRequestDto) {
         Optional<JobPortalUser> existingUser = jobPortalUserRepository.readUserByEmailOrMobileNumber(
                 registerRequestDto.email(), registerRequestDto.mobileNumber()
